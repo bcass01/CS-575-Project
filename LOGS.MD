@@ -30,4 +30,10 @@ checkpoint=$(python -c 'import json; print(json.load(open("runs/sft-repeat/check
 python -m evaluation.eval_all --checkpoint_path "$checkpoint" --output_path runs/sft-repeat/sft_results.json
 ```
 
-For the next experiment, train the CPS 575 extension and compare it with this SFT baseline using the same evaluation settings.
+## GRPO extension verification — December 3, 2026
+
+Prepared 10 fresh training prompts per task and verified the 10 code references against their tests in Docker. An initial Tinker call using one shared sampling seed produced four identical completions per prompt. We archived that run and restarted from SFT with an independent seed per completion.
+
+The corrected run completed one optimizer update and published [its checkpoint](runs/grpo/step-0001.json). Each of the three prompts produced four distinct answers. The instruction judge gave all four answers zero, Math-Verify accepted all four math answers, and the code rewards were 1, 1, 1, 0. Only the code group had a nonzero relative reward signal on this step. These are training diagnostics. Full extension benchmark results are pending.
+
+Continue the smoke test to 10 total steps, then compare step 150 against SFT before deciding whether to continue to 500. See the [training commands](README.md#4-run-grpo-from-the-sft-baseline).

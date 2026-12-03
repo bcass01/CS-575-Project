@@ -55,10 +55,8 @@ def conversation(skill, row):
     return [{"role": "user", "content": question}, {"role": "assistant", "content": response}]
 
 
-def prepare(renderer, per_task, seed, max_length):
-    blocked = benchmark_phrases()
+def sft_examples(renderer, per_task, seed, max_length, blocked):
     seen = set()
-    data = []
     for skill, (dataset, config, revision) in SOURCES.items():
         rows = load_dataset(dataset, config, split="train", revision=revision, streaming=True)
         kept = 0
@@ -76,12 +74,17 @@ def prepare(renderer, per_task, seed, max_length):
             if datum.model_input.length > max_length or not any(datum.loss_fn_inputs["weights"].data):
                 continue
             seen.add(prompt)
-            data.append(datum)
+            yield prompt, datum
             kept += 1
             if kept == per_task:
                 break
         if kept < per_task:
             raise ValueError(f"Found {kept} eligible {skill} examples, requested {per_task}")
         print(f"{skill}: {kept} examples", flush=True)
+
+
+def prepare(renderer, per_task, seed, max_length):
+    examples = sft_examples(renderer, per_task, seed, max_length, benchmark_phrases())
+    data = [datum for _, datum in examples]
     random.Random(seed).shuffle(data)
     return data

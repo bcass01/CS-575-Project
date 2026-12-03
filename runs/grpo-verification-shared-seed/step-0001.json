@@ -1,0 +1,9 @@
+{
+  "base_model": "Qwen/Qwen3.5-9B-Base",
+  "renderer_name": "role_colon",
+  "steps": 1,
+  "training_state": "tinker://8eb3e461-d683-54b7-92dc-cb51c8521e05:train:0/weights/grpo-0001",
+  "published": true,
+  "publish_requested": true,
+  "checkpoint_path": "tinker://8eb3e461-d683-54b7-92dc-cb51c8521e05:train:0/sampler_weights/grpo-0001"
+}

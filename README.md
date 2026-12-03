@@ -78,7 +78,35 @@ tar -xzf sft-download/sft-weights.tar.gz -C sft-download
 
 Use the adapter with the original Qwen base model. For evaluation through Tinker, use the published `checkpoint_path` in the manifest.
 
-### 4. Evaluate the final checkpoint
+### 4. Run GRPO from the SFT baseline
+
+Use the same environment and Tinker key as for SFT. The account running GRPO needs access to the SFT **training state** in `runs/sft/checkpoint.json`. Start Docker (Docker Desktop on macOS) and pull the pinned Python image once. The code grader runs with no network, no host mounts, a read-only filesystem and resource limits.
+
+```bash
+source .venv/bin/activate
+source .env
+docker pull "$(python -c 'from training.grpo_rewards import IMAGE; print(IMAGE)')"
+python -m training.grpo --prepare-only --steps 10
+python -m training.grpo --steps 10
+```
+
+Preparation reconstructs the SFT prompt list and excludes it, screens candidates against the public benchmark exclusion index, and selects fresh examples from the same pinned training splits. Every code reference must pass its own tests in the scoring container. The prepared prompts are cached in the run directory. Preparation uses no Tinker training credits.
+
+Each update samples four responses to each of three prompts, one per task. Math-Verify checks the final `ANSWER:` against the GSM8K answer. The code reward is the fraction of the provided assertions passed in isolated Python processes. For instructions, a frozen `Qwen/Qwen3.5-397B-A17B` judges the response against the prompt and numbered constraints. A failed main-task attempt receives zero; otherwise the reward is the fraction of constraints the judge marked passed. Invalid judge JSON is retried, and a persistent grading error stops the update. The rubric is in [grpo_rewards.py](training/grpo_rewards.py).
+
+We reuse the [verl 0.6.1 outcome advantage function](training/vendor/verl_grpo.py), including group standard-deviation normalization. Tinker applies its clipped PPO loss (ratio bounds 0.8–1.2) and a separate differentiable low-variance KL loss against the fixed SFT sampler (coefficient 0.001). Both gradients accumulate before a single Adam update with learning rate 0.00001. Both losses average over generated tokens in the batch. Student sampling uses temperature 1, top-p 1 and up to 1,024 new tokens. See the [verl GRPO recipe](https://verl.readthedocs.io/en/latest/algo/grpo.html).
+
+Inspect `runs/grpo/logs/0010.json` after the smoke test. Check per-task reward variation, the candidate answers and the judge's reasons. Check actual usage in Tinker before increasing the target. Run the following to continue to step 150 and evaluate it alongside the SFT baseline:
+
+```bash
+python -m training.grpo --steps 150
+checkpoint=$(python -c 'import json; print(json.load(open("runs/grpo/step-0150.json"))["checkpoint_path"])')
+python -m evaluation.eval_all --checkpoint_path "$checkpoint" --output_path runs/grpo/extension_results-0150.json
+```
+
+If the comparison warrants continuing, run `python -m training.grpo --steps 500`. Targets are cumulative. The same run directory restores the latest saved optimizer state and advances to the next training prompts. Persistent recovery states are saved every 25 updates. Steps 10, 150, 300, 500 and the requested endpoint also get published, non-expiring sampler checkpoints with separate manifests. To evaluate step 500, use the evaluation command above with `0500` in both filenames. Supply the chosen extension manifest and its full evaluation JSON in the code ZIP.
+
+### 5. Evaluate the final checkpoint
 
 ```bash
 # Omit --limit to evaluate all samples.

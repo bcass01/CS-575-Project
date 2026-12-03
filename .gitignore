@@ -28,3 +28,8 @@ logs/
 inspect-logs/
 evaluation/checkpoint_info.json
 evaluation/baseline_results.json
+
+# Local GRPO prompt caches and run lock
+runs/*/.lock
+runs/*/prompts.json
+runs/*/sft-prompt-hashes.json
