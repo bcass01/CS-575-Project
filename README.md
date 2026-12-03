@@ -6,13 +6,13 @@ For the 375/575 requirements, grading breakdown, deliverables, and policies, see
 
 ## What the starter code provides
 
-The starter script, [`evaluation/train_and_publish.py`](evaluation/train_and_publish.py), provides a minimal working training loop: creating a LoRA training client, preparing examples, updating parameters, and saving and publishing a checkpoint. It uses toy data. Your work is to connect real training data and implement your training strategy. Running the toy example alone does not fulfill the project requirements.
+The starter script, [`evaluation/train_and_publish.py`](evaluation/train_and_publish.py), provides a minimal working training loop: creating a LoRA training client, preparing examples, updating parameters, and saving and publishing a checkpoint. It uses toy data. The multi-task baseline in [training/sft.py](training/sft.py) reuses its optimizer loop with real training data.
 
 New to Tinker? Start with [`tinker_tutorial.ipynb`](tinker_tutorial.ipynb), a hands-on walkthrough of SFT and RL on Tinker. For reference, see the [Tinker documentation](https://tinker-docs.thinkingmachines.ai/) and the [Tinker Cookbook](https://github.com/thinking-machines-lab/tinker-cookbook), Thinking Machines' open-source library of training recipes (SFT, RL, distillation, and more).
 
 ## Setup and workflow
 
-Run the commands below from the directory containing this handout and its `evaluation/` folder. In this repository, that directory is `student_handout/`.
+Run the commands below from the repository root, which contains `evaluation/`.
 
 ### 1. Set up the environment
 
@@ -22,7 +22,11 @@ source .venv/bin/activate
 
 python -m pip install -r requirements.txt
 
-export TINKER_API_KEY="your-api-key-here"
+# Save your key once in the project's Git-ignored .env file (hidden prompt).
+python -c 'from getpass import getpass; from pathlib import Path; from shlex import quote; import os; os.umask(0o077); key = getpass("Tinker API key: ").strip(); key or exit("No key entered"); Path(".env").write_text("export TINKER_API_KEY=" + quote(key) + "\n")'
+
+# Load the key in each new shell before running scripts or starting Jupyter.
+source .env
 ```
 
 Keep the virtual environment activated when running evaluations: the MBPP scorer executes generated code with the `python` on your `PATH`.
@@ -38,9 +42,43 @@ python -m evaluation.eval_all \
 python -m evaluation.train_and_publish
 ```
 
-The training example writes checkpoint information to `evaluation/checkpoint_info.json`. Use its checkpoint path and matching base model when evaluating. Replace the toy data and implement your actual training approach before producing your final model. See the [suggested training datasets](PROJECT.md#training-data-and-rules) and [CPS 575 component](PROJECT.md#the-cps-575-component).
+The training example writes checkpoint information to `evaluation/checkpoint_info.json`. Use its checkpoint path and matching base model when evaluating. See the [suggested training datasets](PROJECT.md#training-data-and-rules) and [CPS 575 component](PROJECT.md#the-cps-575-component).
 
-### 3. Evaluate the final checkpoint
+### 3. Train and evaluate the SFT baseline
+
+From an activated environment with your Tinker key loaded, run:
+
+```bash
+python -m training.sft --prepare-only --per-task 2
+python -m training.sft
+checkpoint=$(python -c 'import json; print(json.load(open("runs/sft/checkpoint.json"))["checkpoint_path"])')
+python -m evaluation.eval_all --checkpoint_path "$checkpoint" --output_path runs/sft/sft_results.json
+```
+
+The first command checks the data and tokenizer locally. The second trains one epoch on 1,000 examples per skill (3,000 total, 188 optimizer steps), with batch size 16, LoRA rank 32, learning rate 0.0001 and seed 42. Adjust these with `python -m training.sft --help`. Use a fresh `--run-dir` for each training run.
+
+Training streams pinned train splits from [Tülu's instruction-following subset](https://huggingface.co/datasets/allenai/tulu-3-sft-personas-instruction-following), [GSM8K](https://huggingface.co/datasets/openai/gsm8k), and [OpenCodeInstruct](https://huggingface.co/datasets/nvidia/OpenCodeInstruct). We keep Tülu conversations, format GSM8K solutions with an `ANSWER:` line, and select code answers with Python fences. We shuffle each stream with a 1,024-example buffer, drop duplicate prompts and examples over 2,048 tokens, then shuffle the combined set. Only assistant tokens contribute to loss. A separate exclusion index rejects copied 13-word spans from public benchmark prompts, or the complete prompt when shorter. This lexical check can miss paraphrases.
+
+The trainer saves non-expiring training state and sampler weights on Tinker, publishes the sampler for evaluation, and writes their paths and training settings to `runs/sft/checkpoint.json`. If publishing is interrupted after the sampler is saved, its path is already in that file.
+
+#### Share weights through GitHub
+
+Commit and push the training code before creating the release. The checkpoint owner can run the following from the repository root with the venv active, the Tinker key loaded, and GitHub CLI authenticated with write access:
+
+```bash
+bash scripts/share_sft.sh runs/sft sft-v1
+```
+
+This exports the adapter from the saved training state and attaches the weights archive, checkpoint manifest, and evaluation JSON (when available) to the release. Use a new tag for each version. Collaborators can download from the repository's **Releases** tab or, from their clone, run:
+
+```bash
+gh release download sft-v1 --dir sft-download
+tar -xzf sft-download/sft-weights.tar.gz -C sft-download
+```
+
+Use the adapter with the original Qwen base model. For evaluation through Tinker, use the published `checkpoint_path` in the manifest.
+
+### 4. Evaluate the final checkpoint
 
 ```bash
 # Omit --limit to evaluate all samples.

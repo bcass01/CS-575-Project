@@ -68,6 +68,23 @@ DEMO_CONVERSATIONS = [
 ]
 
 
+def train_batches(tc, batches, num_steps, lr):
+    """Apply one supervised Adam update per batch."""
+    adam_params = types.AdamParams(learning_rate=lr, beta1=0.9, beta2=0.95, eps=1e-8)
+    for step, batch in enumerate(batches):
+        fwd_bwd_future = tc.forward_backward(batch, loss_fn="cross_entropy")
+        optim_future = tc.optim_step(adam_params)
+
+        fwd_bwd_result = fwd_bwd_future.result()
+        optim_future.result()
+
+        # Compute loss
+        logprobs = np.concatenate([o["logprobs"].tolist() for o in fwd_bwd_result.loss_fn_outputs])
+        weights = np.concatenate([d.loss_fn_inputs["weights"].tolist() for d in batch])
+        loss = -np.dot(logprobs, weights) / max(weights.sum(), 1)
+        print(f"  Step {step+1}/{num_steps} | Loss: {loss:.4f}")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Train, save, and publish a checkpoint")
     parser.add_argument("--num_steps", type=int, default=10, help="Number of training steps")
@@ -101,26 +118,11 @@ def main():
     tc = sc.create_lora_training_client(base_model=MODEL, rank=args.rank).result()
     print("  Training client ready")
 
-    # Train
-    adam_params = types.AdamParams(learning_rate=args.lr, beta1=0.9, beta2=0.95, eps=1e-8)
-    print(f"\nTraining for {args.num_steps} steps (batch_size={args.batch_size}, lr={args.lr})...")
-
-    for step in range(args.num_steps):
-        # Cycle through data
-        start = (step * args.batch_size) % len(all_data)
-        batch = [all_data[i % len(all_data)] for i in range(start, start + args.batch_size)]
-
-        fwd_bwd_future = tc.forward_backward(batch, loss_fn="cross_entropy")
-        optim_future = tc.optim_step(adam_params)
-
-        fwd_bwd_result = fwd_bwd_future.result()
-        optim_future.result()
-
-        # Compute loss
-        logprobs = np.concatenate([o["logprobs"].tolist() for o in fwd_bwd_result.loss_fn_outputs])
-        weights = np.concatenate([d.loss_fn_inputs["weights"].tolist() for d in batch])
-        loss = -np.dot(logprobs, weights) / max(weights.sum(), 1)
-        print(f"  Step {step+1}/{args.num_steps} | Loss: {loss:.4f}")
+    batches = (
+        [all_data[(step * args.batch_size + i) % len(all_data)] for i in range(args.batch_size)]
+        for step in range(args.num_steps)
+    )
+    train_batches(tc, batches, args.num_steps, args.lr)
 
     # Save checkpoint
     print(f"\nSaving checkpoint '{args.checkpoint_name}'...")
@@ -131,7 +133,7 @@ def main():
     # Publish
     if not args.no_publish:
         print("\nPublishing checkpoint...")
-        rest_client = tinker.RestClient()
+        rest_client = sc.create_rest_client()
         rest_client.publish_checkpoint_from_tinker_path(checkpoint_path).result()
         print("  Published successfully!")
     else:

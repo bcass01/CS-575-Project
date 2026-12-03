@@ -9,6 +9,9 @@ wheels/
 # Virtual environments
 .venv/
 
+# Local API credentials
+/.env
+
 # Logs
 logs/
 */logs/

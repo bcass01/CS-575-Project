@@ -65,7 +65,10 @@ async def run(args):
         retry_on_error=5,
         fail_on_error=False,
         log_dir=log_dir,
-        max_connections=512,
+        # Keep the final Inspect log without opening a live SQLite buffer for each sample.
+        log_realtime=False,
+        max_samples=32,
+        max_connections=32,
     )
 
     # Extract aggregate metrics
