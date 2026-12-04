@@ -2,6 +2,8 @@
 
 **December 2–3, 2026.** We fine-tuned `Qwen/Qwen3.5-9B-Base` on Tinker to produce one supervised fine-tuning (SFT) checkpoint for instruction following, math reasoning, and Python generation. It cleared all three public benchmark targets.
 
+**December 4 outcome.** We completed 500 GRPO updates, published and evaluated the resulting checkpoint, and audited all 500 training steps. Step 500 gained 3.43 percentage points on IFEval and 7.20 on MATH-500 over SFT while matching SFT on MBPP. It is our recommended submission checkpoint. The public evaluations and diagnostics are complete. Staff evaluate held-out performance separately.
+
 ## Steps taken
 
 1. **Checked the setup.** We evaluated the untouched base model on five examples per task. It scored 35% on IFEval, 0% on MATH-500, and 60% on MBPP. These small samples served as an environment check.
@@ -82,3 +84,41 @@ Each line averages the four sampled answers for its task at each update and then
 | SFT | `tinker://9574f279-2f6d-5ab7-a159-09580e0ca3be:train:0/sampler_weights/sft` | [SFT evaluation JSON](runs/sft/sft_results.json) |
 | GRPO step 150 | `tinker://3b77c497-6807-521e-bb9b-233e77cbcec3:train:0/sampler_weights/grpo-0150` | [Step-150 evaluation JSON](runs/grpo/extension_results-0150.json) |
 | GRPO step 500 | `tinker://8d7f9904-634f-51b7-aef3-f67ca01b686b:train:0/sampler_weights/grpo-0500` | [Step-500 evaluation JSON](runs/grpo/extension_results-0500.json) |
+
+## Code performance and reward diagnostics — December 4, 2026
+
+### What changed on MBPP?
+
+Matching all 257 evaluation problems by ID showed that steps 150 and 500 both passed 177 and both failed 63. Step 500 gained seven passes and lost ten, a net loss of three. Of the ten regressions, six answers failed assertions and four defined a function with a different spelling or capitalization from the required name. Across all 73 failures at step 500, the evaluator recorded 59 assertion failures, ten name errors, three type errors and one index error. All 257 generations stopped normally. The saved evaluations establish which outcomes changed. They do not establish the cause of a training change.
+
+### How often could GRPO distinguish answers?
+
+We audited one group of four sampled answers per task per step across all 500 steps (1,500 groups, 6,000 answers). A mixed group contains at least two distinct rewards. A tied group gives zero relative reward advantage to all four answers, although the KL penalty can still contribute to the update.
+
+| Task | Steps 1–150 mixed | Steps 151–300 mixed | Steps 301–500 mixed | All 500 mixed | All four scored 0 | All four scored 1 | Tied partial reward |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Instruction | 78/150 | 80/150 | 87/200 | 245 (49.0%) | 28 | 177 | 50 |
+| Math | 78/150 | 67/150 | 67/200 | 212 (42.4%) | 35 | 253 | 0 |
+| Code | 104/150 | 93/150 | 101/200 | 298 (59.6%) | 15 | 180 | 7 |
+
+Code produced the most mixed groups overall. Its mixed rate fell from 69.3% early to 50.5% late. In the final 200 code groups, all four answers passed every existing test on 90 prompts (45%). The rate measures how often the grader expressed a preference. Whether it preferred the more generally correct program is a separate question.
+
+### Did extra tests change the code rankings?
+
+We randomly sampled 30 of the 500 eligible code groups (seed 73). For each group we rescored the four saved answers on a random half of the existing assertions, rounded down, and compared those scores with the recorded full-suite rewards. A separate pilot added two new, independently specified edge cases to each of four training prompts from the smoke test.
+
+| Probe | Result |
+|---|---:|
+| Answers perfect on the subset that failed at least one full-suite test | 2/75 |
+| Answer pairs tied on the subset that the full suite separated | 11/114 |
+| Strict ranking reversals between subset and full suite | 0/180 pairs |
+| Originally perfect answers that failed a new smoke-prompt edge case | 0/11 |
+| Originally tied pairs separated by the new edge cases | 0/13 |
+
+The existing tests distinguished some answers that a smaller suite scored equally. The fresh cases exposed no additional failures on the four smoke prompts. That pilot is too small to establish whether the 90 late all-pass groups reflect easy prompts or gaps in test coverage. A proposed follow-up is to sample 30 of those late groups and check the answers against new, independently validated edge cases. That experiment and post-GRPO distillation remain unrun.
+
+To reproduce the completed diagnostic, use a compute allocation with the configured code-grading container, the original prompt cache and all 500 per-step logs. The diagnostic reuses saved completions without Tinker sampling or training. [Diagnostic script](scripts/diagnose_grpo.py)
+
+```bash
+python -u -m scripts.diagnose_grpo --code-sample 30
+```
