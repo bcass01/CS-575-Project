@@ -1,6 +1,7 @@
 """Outcome rewards for a single generated answer to a training prompt."""
 
 import json
+import os
 import re
 import subprocess
 import uuid
@@ -41,17 +42,30 @@ def python_source(answer):
 
 def code_reward(source, tests):
     name = f"grpo-{uuid.uuid4().hex}"
-    cmd = [
-        "docker", "run", "--rm", "--pull=never", "--name", name, "-i",
-        "--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
-        "--pids-limit=24", "--memory=192m", "--memory-swap=192m", "--cpus=1",
-        "--user=65534:65534", "--log-driver=none", IMAGE, "python", "-I", "-B", "-c", WORKER,
-    ]
+    sif = os.environ.get("GRPO_APPTAINER_IMAGE")
+    if sif:
+        if not os.environ.get("SLURM_JOB_ID"):
+            raise RuntimeError("The Apptainer grader requires a Slurm allocation")
+        cmd = [
+            "srun", "--overlap", "--exact", "--nodes=1", "--ntasks=1", "--cpus-per-task=1",
+            "--cpu-bind=threads", "--mem=192M", f"--time={1 + (20 + 2 * len(tests)) // 60}",
+            "apptainer", "exec", "--containall", "--cleanenv", "--no-mount", "cwd,hostfs,bind-paths",
+            "--pwd", "/tmp", "--net", "--network", "none", "--drop-caps", "ALL", "--no-privs",
+            sif, "python", "-I", "-B", "-c", WORKER, "--single-process-tests",
+        ]
+    else:
+        cmd = [
+            "docker", "run", "--rm", "--pull=never", "--name", name, "-i",
+            "--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
+            "--pids-limit=24", "--memory=192m", "--memory-swap=192m", "--cpus=1",
+            "--user=65534:65534", "--log-driver=none", IMAGE, "python", "-I", "-B", "-c", WORKER,
+        ]
     try:
         result = subprocess.run(cmd, input=json.dumps([source, tests]), text=True,
                                 capture_output=True, timeout=20 + 2 * len(tests))
     except subprocess.TimeoutExpired:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+        if not sif:
+            subprocess.run(["docker", "rm", "-f", name], capture_output=True)
         raise RuntimeError("Code-scoring container timed out; retry this step")
     if result.returncode:
         raise RuntimeError(f"Code-scoring container failed ({result.returncode}): {result.stderr[:400]}")

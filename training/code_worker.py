@@ -7,6 +7,9 @@ import sys
 # Each assertion starts with fresh globals. A normal early exit is not a pass.
 CHECK = """
 import json, os, sys
+if "--single-process-tests" in sys.argv:
+    import resource
+    resource.setrlimit(resource.RLIMIT_NPROC, (0, 0))
 source, test = json.load(sys.stdin)
 namespace = {"__name__": "solution"}
 finish = os._exit
@@ -25,7 +28,7 @@ def main():
     for test in tests:
         try:
             result = subprocess.run(
-                [sys.executable, "-I", "-B", "-c", CHECK],
+                [sys.executable, "-I", "-B", "-c", CHECK, *sys.argv[1:]],
                 input=json.dumps([source, test]), text=True, timeout=2,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
