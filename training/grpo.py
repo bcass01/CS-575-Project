@@ -29,9 +29,13 @@ BETA = 0.001
 CLIP = 0.2
 
 
-def collect(step, pool, policy, reference, judge, renderer, judge_renderer):
+def collect(step, pool, policy, reference, judge, renderer, judge_renderer,
+            skills=None, token_limits=None):
     pending = {}
     for i, skill in enumerate(SOURCES):
+        if skills is not None and skill not in skills:
+            continue
+        limit = token_limits[skill] if token_limits else MAX_TOKENS
         problem = pool[skill]["examples"][step - 1]
         prompt = renderer.build_generation_prompt(messages(skill, problem))
         # A single seed with num_samples=4 can duplicate the same completion.
@@ -39,7 +43,7 @@ def collect(step, pool, policy, reference, judge, renderer, judge_renderer):
         futures = []
         for j in range(GROUP):
             seed = SEED + (len(SOURCES) * step + i) * GROUP + j
-            params = tinker.SamplingParams(max_tokens=MAX_TOKENS, temperature=1, top_p=1,
+            params = tinker.SamplingParams(max_tokens=limit, temperature=1, top_p=1,
                                            seed=seed, stop=renderer.get_stop_sequences())
             futures.append(policy.sample(prompt, 1, params))
         pending[skill] = (problem, prompt, futures)
@@ -68,9 +72,55 @@ def collect(step, pool, policy, reference, judge, renderer, judge_renderer):
             answers.append(answer)
             samples.append((full, seq.logprobs, ref, reward))
         audit[skill] = {"prompt_id": problem["id"], "rewards": rewards, "answers": answers}
+        audit[skill]["lengths"] = [len(seq.tokens) for seq in group]
+        audit[skill]["at_limit"] = [n == (token_limits[skill] if token_limits else MAX_TOKENS)
+                                    for n in audit[skill]["lengths"]]
         if judgments:
             audit[skill]["judge_verdicts"] = judgments
     return samples, audit
+
+
+def collect_batch(step, pool, clients, prompts, replacements, limits):
+    """Reserve disjoint prompt indices per step so resuming needs no sampler cursor."""
+    width = prompts + replacements
+    start = (step - 1) * width
+    kept = {skill: [] for skill in SOURCES}
+    tied = {skill: [] for skill in SOURCES}
+    attempts = {skill: [] for skill in SOURCES}
+    for offset in range(width):
+        active = [skill for skill in SOURCES if len(kept[skill]) < prompts]
+        if not active:
+            break
+        samples, audit = collect(start + offset + 1, pool, *clients,
+                                 skills=active, token_limits=limits)
+        for index, skill in enumerate(active):
+            entry = audit[skill]
+            group = samples[index * GROUP:(index + 1) * GROUP]
+            attempts[skill].append(entry)
+            rewards = entry["rewards"]
+            entry["mixed"] = min(rewards) < max(rewards)
+            bucket = kept if entry["mixed"] else tied
+            bucket[skill].append((group, entry))
+
+    selected = []
+    summary = {}
+    for skill, entries in attempts.items():
+        # Fill remaining slots with the original tied groups for KL regularization.
+        chosen = kept[skill] + tied[skill][:prompts - len(kept[skill])]
+        for group, entry in chosen:
+            entry["used"] = True
+            selected.extend(group)
+        summary[skill] = {
+            "attempted": len(entries), "mixed": len(kept[skill]),
+            "all_correct": sum(min(e["rewards"]) == 1 for e in entries),
+            "all_zero": sum(max(e["rewards"]) == 0 for e in entries),
+            "rollouts": GROUP * len(entries),
+            "reward_sum": sum(sum(e["rewards"]) for e in entries),
+            "full_credit_rollouts": sum(r == 1 for e in entries for r in e["rewards"]),
+            "at_token_limit": sum(sum(e["at_limit"]) for e in entries),
+            "sampled_tokens": sum(sum(e["lengths"]) for e in entries),
+        }
+    return selected, attempts, summary
 
 
 def update(client, samples):
@@ -145,6 +195,9 @@ def train(args):
         "independent_rollout_seeds": True, "lr": LR, "clip": CLIP, "kl_coef": BETA, "max_new_tokens": MAX_TOKENS,
         "sources": sft["datasets"], "sft_seed": sft["seed"], "sft_max_length": sft["max_length"],
     }
+    limits = {"instruction": MAX_TOKENS, "math": args.math_tokens, "code": args.code_tokens}
+    config.update(prompts_per_task=args.prompts_per_task, replacements=args.replacements,
+                  token_limits=limits, math_min_ops=args.math_min_ops, math_max_ops=args.math_max_ops)
     config_path = run / "config.json"
     if config_path.exists() and json.loads(config_path.read_text()) != config:
         raise ValueError("Run configuration changed. Choose a fresh --run-dir.")
@@ -158,7 +211,9 @@ def train(args):
         print(f"Already finished: {record['checkpoint_path']}")
         return
     renderer = renderers.get_renderer(sft["renderer_name"], get_tokenizer(MODEL))
-    pool = prepare_pool(run, args.steps, sft, renderer, SEED)
+    width = args.prompts_per_task + args.replacements
+    pool = prepare_pool(run, args.steps * width, sft, renderer, SEED,
+                        args.math_min_ops, args.math_max_ops)
     if args.prepare_only:
         return
     judge_renderer = renderers.get_renderer(JUDGE_RENDERER, get_tokenizer(JUDGE))
@@ -180,16 +235,19 @@ def train(args):
     for step in range(start + 1, args.steps + 1):
         before = time.monotonic()
         sampler = client.save_weights_and_get_sampling_client().result()
-        samples, audit = collect(step, pool, sampler, reference, judge, renderer, judge_renderer)
+        clients = (sampler, reference, judge, renderer, judge_renderer)
+        samples, attempts, summary = collect_batch(step, pool, clients, args.prompts_per_task,
+                                                   args.replacements, limits)
         tokens, metrics = update(client, samples)
-        rewards = {k: v["rewards"] for k, v in audit.items()}
         write_json(logs / f"{step:04}.json", {
-            "step": step, "groups": audit, "response_tokens": tokens,
+            "step": step, "attempts": attempts, "trained_response_tokens": tokens,
             "seconds": time.monotonic() - before, "metrics": metrics,
         })
-        distinct = {k: len(set(v["answers"])) for k, v in audit.items()}
-        print(f"Step {step}/{args.steps} | rewards {rewards} | distinct answers {distinct} | tokens {tokens}",
-              flush=True)
+        # Small portable records contain only counts, including discarded draws.
+        diagnostics = run / "diagnostics"
+        diagnostics.mkdir(exist_ok=True)
+        write_json(diagnostics / f"{step:04}.json", {"step": step, "tasks": summary})
+        print(f"Step {step}/{args.steps} | diagnostics {json.dumps(summary)}", flush=True)
         milestone = step in {10, 150, 300, 500, args.steps}
         if milestone or step % 25 == 0:
             name = f"grpo-{step:04}"
@@ -204,10 +262,21 @@ def train(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--steps", type=int, default=10, help="Cumulative optimizer step target")
-    parser.add_argument("--run-dir", type=Path, default=Path("runs/grpo"))
+    parser.add_argument("--run-dir", type=Path, default=Path("runs/grpo-batched"))
     parser.add_argument("--sft", type=Path, default=Path("runs/sft/checkpoint.json"))
     parser.add_argument("--prepare-only", action="store_true", help="Prepare prompts without a Tinker call")
+    parser.add_argument("--prompts-per-task", type=int, default=4)
+    parser.add_argument("--replacements", type=int, default=2, help="Extra candidate groups per task per step")
+    parser.add_argument("--math-tokens", type=int, default=1024)
+    parser.add_argument("--code-tokens", type=int, default=1024)
+    parser.add_argument("--math-min-ops", type=int, default=0)
+    parser.add_argument("--math-max-ops", type=int, default=None)
     args = parser.parse_args()
+    if min(args.prompts_per_task, args.math_tokens, args.code_tokens) < 1:
+        parser.error("Batch size and token limits must be positive")
+    if min(args.replacements, args.math_min_ops) < 0 or (
+            args.math_max_ops is not None and args.math_max_ops < args.math_min_ops):
+        parser.error("Invalid replacement budget or math operation range")
     if args.steps < 1:
         parser.error("--steps must be positive")
     args.run_dir.mkdir(parents=True, exist_ok=True)

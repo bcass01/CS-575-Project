@@ -55,7 +55,7 @@ def problem_from_row(skill, row):
     return {"prompt": row["question"], "gold": row["answer"].rsplit("####", 1)[1].strip()}
 
 
-def prepare_pool(run, count, sft, renderer, seed):
+def prepare_pool(run, count, sft, renderer, seed, math_min_ops=0, math_max_ops=None):
     path = run / "prompts.json"
     pool = json.loads(path.read_text()) if path.exists() else {
         k: {"offset": 0, "examples": []} for k in SOURCES
@@ -80,6 +80,11 @@ def prepare_pool(run, count, sft, renderer, seed):
         stream = rows.shuffle(seed=seed, buffer_size=1024)
         for row in itertools.islice(stream, part["offset"], None):
             part["offset"] += 1
+            if skill == "math":
+                # GSM8K annotates intermediate calculations with <<...>>.
+                operations = row["answer"].partition("####")[0].count("<<")
+                if operations < math_min_ops or (math_max_ops is not None and operations > math_max_ops):
+                    continue
             problem = problem_from_row(skill, row)
             if not problem or not problem["prompt"].strip():
                 continue
