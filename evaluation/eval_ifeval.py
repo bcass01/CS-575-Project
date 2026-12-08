@@ -27,7 +27,30 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 EVAL_DIR = os.path.dirname(os.path.abspath(__file__))
-TASK = "inspect_evals/ifeval"
+def normalized_record(record):
+    values = record["kwargs"]
+    if isinstance(values, str):
+        values = json.loads(values)
+    if not isinstance(values, list) or len(values) != len(record["instruction_id_list"]):
+        raise ValueError(f"Unexpected kwargs layout for IFEval record {record.get('key')}")
+    normalized = []
+    for item in values:
+        if isinstance(item, str):
+            item = json.loads(item)
+        if not isinstance(item, dict):
+            raise ValueError(f"Expected an instruction argument object in record {record.get('key')}")
+        normalized.append(item)
+    return {**record, "kwargs": normalized}
+
+
+def build_task():
+    from importlib import import_module
+    from unittest.mock import patch
+
+    impl = import_module("inspect_evals.ifeval.ifeval")
+    convert = impl.record_to_sample
+    with patch.object(impl, "record_to_sample", lambda row: convert(normalized_record(row))):
+        return impl.ifeval()
 
 
 async def run(args):
@@ -57,7 +80,7 @@ async def run(args):
 
     log_dir = args.log_dir or os.path.join(EVAL_DIR, "inspect-logs")
     results = await eval_async(
-        tasks=[TASK],
+        tasks=[build_task()],
         model=[model],
         limit=args.limit,
         debug_errors=True,
