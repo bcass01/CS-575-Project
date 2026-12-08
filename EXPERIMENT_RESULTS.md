@@ -1,6 +1,6 @@
 # Multi-task post-training results on berniebranch
 
-The leading completed checkpoint in this comparison is the one-epoch hybrid student. It scored **78.43% on IFEval, 83.00% on MATH-500, and 76.65% on MBPP**. Its equal-weight mean of 79.36% is 5.70 percentage points above this branch’s SFT baseline. We use the mean to compare runs locally. The course also evaluates generalization on hidden benchmarks.
+The leading completed checkpoint is the two-epoch hybrid student at step 142. It scored **78.79% on IFEval, 86.60% on MATH-500, and 76.26% on MBPP**, for an equal-weight mean of **80.55%**. We use this mean to compare public benchmark runs. Generalization to the course’s hidden benchmarks remains unmeasured.
 
 ## Matched one-epoch comparison
 
@@ -15,6 +15,23 @@ All four post-training runs started from the same Qwen/Qwen3.5-9B-Base SFT check
 | Hybrid | 78.43% | 83.00% | 76.65% | 79.36% |
 
 Changing the source of the 147 instruction targets increased IFEval by 7.77 points relative to full distillation. The hybrid solved six fewer math problems and four fewer code problems, giving a net gain of 1.67 points on the equal-weight mean. Relative to winners-only, the hybrid solved 50 more math problems and six more code problems. These are observed differences for the reported runs.
+
+## Hybrid training for a second epoch
+
+We continued the step-71 hybrid with its saved optimizer state for one more pass
+over the same 563 examples. Batch size remained 8 and the learning rate remained
+1e-5. The second epoch used a new shuffle order.
+
+| Hybrid checkpoint | IFEval | MATH-500 | MBPP | Equal-weight mean |
+|---|---:|---:|---:|---:|
+| Step 71 | 78.43% | 83.00% | 76.65% | 79.36% |
+| Step 142 | 78.79% | 86.60% | 76.26% | 80.55% |
+
+The second epoch gained 18 correct math answers and lost one passing code solution.
+IFEval rose by 0.36 percentage points. The evaluation covers the same prompt IDs
+at both checkpoints. Results and sampler details are in
+`runs/hybrid-winner-instruction-epoch2/extension_results-0142.json` and
+`runs/hybrid-winner-instruction-epoch2/step-0142.json`.
 
 ## Offline preference training over multiple epochs
 
@@ -50,6 +67,6 @@ At step 150 the larger batch solved 20 more math problems and four fewer code pr
 
 IFEval uses 541 prompts and the project's composite final accuracy. MATH-500 uses 500 problems and MBPP uses 257. The baseline math and code scores come from `runs/sft-bernie/sft_results.json`. The successful baseline IFEval retry is in `runs/sft-bernie/ifeval_results.json`. This branch used a separate SFT run from the earlier team baseline in `runs/sft`.
 
-For the four one-epoch evaluations, the source file is `extension_results-0071.json` in each of `runs/preference-winners`, `runs/preference-dpo`, `runs/teacher-distill`, and `runs/hybrid-winner-instruction`. The leading checkpoint manifest is `runs/hybrid-winner-instruction/step-0071.json`. The frozen preference data SHA-256 is `55676bea3898ca32e52a12fa1ee85381bb587cd70d1296ae22e84d0d877eca43`.
+For the four one-epoch evaluations, the source file is `extension_results-0071.json` in each of `runs/preference-winners`, `runs/preference-dpo`, `runs/teacher-distill`, and `runs/hybrid-winner-instruction`. The one-epoch hybrid manifest is `runs/hybrid-winner-instruction/step-0071.json`. The frozen preference data SHA-256 is `55676bea3898ca32e52a12fa1ee85381bb587cd70d1296ae22e84d0d877eca43`.
 
-The public benchmarks informed experiment design and checkpoint selection. Hidden-benchmark performance remains unknown. The hybrid step-142 and GRPO step-300/500 extensions should be added once their evaluation files have been verified.
+The public benchmarks informed experiment design and checkpoint selection. Hidden-benchmark performance remains unknown. The GRPO step-300/500 extensions should be added once their evaluation files have been verified.
