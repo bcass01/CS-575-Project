@@ -87,21 +87,54 @@ def judge_score(verdict, size):
     return sum(c["passed"] for c in checks) / size if attempted else 0.0
 
 
+def parse_judgment(text, size):
+    """Grade the leading JSON verdict; any further JSON verdicts must agree."""
+    body = re.sub(r"^\s*```(?:json)?[ \t]*\n", "", text.strip(), flags=re.I).lstrip()
+    decoder = json.JSONDecoder()
+    verdict, end = decoder.raw_decode(body)
+    score = judge_score(verdict, size)
+    decisions = [c["passed"] for c in verdict["constraints"]]
+    tail = body[end:].strip()
+    while tail:
+        # Allow a closing fence, or another fenced copy of the same judgment.
+        if tail.startswith("```"):
+            tail = re.sub(r"^```(?:json)?", "", tail, count=1, flags=re.I).strip()
+            continue
+        if tail.startswith("{"):
+            other, end = decoder.raw_decode(tail)
+            judge_score(other, size)
+            if (other["task_attempted"] != verdict["task_attempted"]
+                    or [c["passed"] for c in other["constraints"]] != decisions):
+                raise ValueError("Conflicting JSON verdicts")
+            tail = tail[end:].strip()
+            continue
+        # Unrecognized commentary could revise the grade. Retry instead of guessing.
+        if tail.lower().rstrip(".!") in {"done", "end of json", "end of response", "<end_grade>"}:
+            break
+        raise ValueError(f"Unexpected text after verdict: {tail[:120]!r}")
+    return score, verdict
+
+
 def instruction_reward(client, renderer, problem, answer):
     constraints = problem["constraints"]
     payload = {"instruction": problem["prompt"], "candidate": answer,
                "constraints": [{"id": i, "label": c} for i, c in enumerate(constraints, 1)]}
     messages = [{"role": "system", "content": RUBRIC},
                 {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
-    for attempt in range(3):
-        params = tinker.SamplingParams(temperature=0 if attempt == 0 else 0.3, max_tokens=1024,
+    for attempt in range(5):
+        params = tinker.SamplingParams(temperature=0 if attempt == 0 else 0.3, max_tokens=1024 if attempt == 0 else 2048,
                                        stop=renderer.get_stop_sequences())
         seq = client.sample(renderer.build_generation_prompt(messages), 1, params).result().sequences[0]
         text = get_text_content(renderer.parse_response(seq.tokens)[0])
         try:
-            verdict = json.loads(text)
-            return judge_score(verdict, len(constraints)), verdict
-        except (ValueError, KeyError, TypeError):
-            if attempt == 2:
-                raise RuntimeError("Judge returned three malformed grades; no update applied")
-            messages[-1]["content"] = json.dumps(payload) + "\nReturn the requested JSON with IDs in order."
+            return parse_judgment(text, len(constraints))
+        except (ValueError, KeyError, TypeError) as exc:
+            prompt_id = problem.get("id", "unknown")
+            print(f"Judge attempt {attempt+1}/5 for {prompt_id}: {type(exc).__name__}: {exc}; "
+                  f"generated {len(seq.tokens)} tokens", flush=True)
+            if attempt == 4:
+                raise RuntimeError(f"Invalid instruction grade for {prompt_id}; "
+                                   f"judge output begins {text[:300]!r}") from exc
+            ids = list(range(1, len(constraints) + 1))
+            messages[0]["content"] = (RUBRIC + f" Required IDs for this case, in order: {ids}. "
+                                      "Use JSON booleans and reasons of at most eight words. Emit one JSON object. After its closing brace, write <END_GRADE> on a new line and stop.")
