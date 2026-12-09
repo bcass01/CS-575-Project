@@ -1,6 +1,10 @@
 # Multi-task post-training results on berniebranch
 
-The fresh-data hybrid at step 355 had the highest equal-weight public benchmark mean, **81.92%** (81.16% IFEval, 86.00% MATH-500, 78.60% MBPP). This was 8.26 percentage points above the branch SFT baseline. Batch-only GRPO at step 500 achieved the highest IFEval score (81.61%), and the repeat hybrid at step 284 achieved the highest MATH-500 score (86.80%).
+## Hybrid strategy
+
+Our hybrid strategy trained a single model on different answer sources for different skills. Starting from our supervised fine-tuning checkpoint, we used the student’s highest-scoring sampled answers for instruction-following prompts and a larger Qwen teacher’s answers for math and coding prompts. We chose this mix because teacher distillation improved math and coding but lowered instruction-following accuracy. Our strongest run trained for two epochs on 563 prompts, then switched to a second, disjoint set of 563 prompts for three more epochs. At step 355, it scored **81.16% on IFEval, 86.00% on MATH-500, and 78.60% on MBPP**, raising the public benchmark mean from **73.66% to 81.92%**.
+
+Batch-only GRPO at step 500 achieved the highest IFEval score (81.61%), and the repeat hybrid at step 284 achieved the highest MATH-500 score (86.80%).
 
 ## Matched one-epoch comparison
 
