@@ -29,10 +29,10 @@ BETA = 0.001
 CLIP = 0.2
 
 
-def collect(step, pool, policy, reference, judge, renderer, judge_renderer):
+def collect(step, pool, policy, reference, judge, renderer, judge_renderer, slots=None):
     pending = {}
-    for i, skill in enumerate(SOURCES):
-        problem = pool[skill]["examples"][step - 1]
+    for i, (slot, skill, index) in enumerate(slots or [(s, s, step - 1) for s in SOURCES]):
+        problem = pool[skill]["examples"][index]
         prompt = renderer.build_generation_prompt(messages(skill, problem))
         # A single seed with num_samples=4 can duplicate the same completion.
         # Submit individual draws concurrently with independent, repeatable seeds.
@@ -42,10 +42,10 @@ def collect(step, pool, policy, reference, judge, renderer, judge_renderer):
             params = tinker.SamplingParams(max_tokens=MAX_TOKENS, temperature=1, top_p=1,
                                            seed=seed, stop=renderer.get_stop_sequences())
             futures.append(policy.sample(prompt, 1, params))
-        pending[skill] = (problem, prompt, futures)
+        pending[slot] = (skill, problem, prompt, futures)
 
     samples, audit = [], {}
-    for skill, (problem, prompt, futures) in pending.items():
+    for slot, (skill, problem, prompt, futures) in pending.items():
         group = [f.result().sequences[0] for f in futures]
         rewards, judgments, answers = [], [], []
         for seq in group:
@@ -67,9 +67,9 @@ def collect(step, pool, policy, reference, judge, renderer, judge_renderer):
             rewards.append(reward)
             answers.append(answer)
             samples.append((full, seq.logprobs, ref, reward))
-        audit[skill] = {"prompt_id": problem["id"], "rewards": rewards, "answers": answers}
+        audit[slot] = {"prompt_id": problem["id"], "rewards": rewards, "answers": answers}
         if judgments:
-            audit[skill]["judge_verdicts"] = judgments
+            audit[slot]["judge_verdicts"] = judgments
     return samples, audit
 
 
@@ -145,6 +145,11 @@ def train(args):
         "independent_rollout_seeds": True, "lr": LR, "clip": CLIP, "kl_coef": BETA, "max_new_tokens": MAX_TOKENS,
         "sources": sft["datasets"], "sft_seed": sft["seed"], "sft_max_length": sft["max_length"],
     }
+    if args.math_code_pilot:
+        from training import math_code_pilot as pilot
+        sft = pilot.parent()
+        config.update(sft_state=sft["training_state"], reference=sft["checkpoint_path"],
+                      judge=None, judge_renderer=None, rubric=None, prompts_per_update={"code": 2, "math": 1})
     config_path = run / "config.json"
     if config_path.exists() and json.loads(config_path.read_text()) != config:
         raise ValueError("Run configuration changed. Choose a fresh --run-dir.")
@@ -154,14 +159,15 @@ def train(args):
     start = record["steps"] if record else 0
     if start > args.steps:
         raise ValueError(f"Already at step {start}; --steps is the cumulative target")
-    if start == args.steps and record["published"]:
+    if start == args.steps and record["published"] and (not args.math_code_pilot or (run / "validation.json").exists()):
         print(f"Already finished: {record['checkpoint_path']}")
         return
     renderer = renderers.get_renderer(sft["renderer_name"], get_tokenizer(MODEL))
-    pool = prepare_pool(run, args.steps, sft, renderer, SEED)
+    pool = (pilot.prepare(run, renderer) if args.math_code_pilot
+            else prepare_pool(run, args.steps, sft, renderer, SEED))
     if args.prepare_only:
         return
-    judge_renderer = renderers.get_renderer(JUDGE_RENDERER, get_tokenizer(JUDGE))
+    judge_renderer = None if args.math_code_pilot else renderers.get_renderer(JUDGE_RENDERER, get_tokenizer(JUDGE))
     service = tinker.ServiceClient()
     if record:
         client = service.create_training_client_from_state_with_optimizer(record["training_state"]).result()
@@ -172,19 +178,28 @@ def train(args):
     if start == args.steps:
         if not record["published"]:
             publish(run, record, client, service)
+        if args.math_code_pilot and start == 50:
+            pilot.validate(run, pool, service, renderer, record, sft)
         return
     reference = service.create_sampling_client(model_path=sft["checkpoint_path"]).result()
-    judge = service.create_sampling_client(base_model=JUDGE).result()
+    judge = None if args.math_code_pilot else service.create_sampling_client(base_model=JUDGE).result()
     logs = run / "logs"
     logs.mkdir(exist_ok=True)
     for step in range(start + 1, args.steps + 1):
         before = time.monotonic()
         sampler = client.save_weights_and_get_sampling_client().result()
-        samples, audit = collect(step, pool, sampler, reference, judge, renderer, judge_renderer)
+        slots = pilot.slots(step) if args.math_code_pilot else None
+        samples, audit = collect(step, pool, sampler, reference, judge, renderer, judge_renderer, slots)
         tokens, metrics = update(client, samples)
         rewards = {k: v["rewards"] for k, v in audit.items()}
+        diagnostics = {}
+        if args.math_code_pilot:
+            mixed = {skill: sum(len(set(rewards[k])) > 1 for k, task, _ in slots if task == skill) / n
+                     for skill, n in (("code", 2), ("math", 1))}
+            diagnostics["mixed_group_fraction"] = mixed
+            print(f"Step {step} mixed group fractions: {mixed}", flush=True)
         write_json(logs / f"{step:04}.json", {
-            "step": step, "groups": audit, "response_tokens": tokens,
+            **diagnostics, "step": step, "groups": audit, "response_tokens": tokens,
             "seconds": time.monotonic() - before, "metrics": metrics,
         })
         distinct = {k: len(set(v["answers"])) for k, v in audit.items()}
@@ -200,14 +215,22 @@ def train(args):
             if milestone:
                 publish(run, record, client, service)
 
+    if args.math_code_pilot and args.steps == 50:
+        pilot.validate(run, pool, service, renderer, record, sft)
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--steps", type=int, default=10, help="Cumulative optimizer step target")
-    parser.add_argument("--run-dir", type=Path, default=Path("runs/grpo"))
+    parser.add_argument("--run-dir", type=Path, default=None)
     parser.add_argument("--sft", type=Path, default=Path("runs/sft/checkpoint.json"))
     parser.add_argument("--prepare-only", action="store_true", help="Prepare prompts without a Tinker call")
+    parser.add_argument("--math-code-pilot", action="store_true", help="Continue from the distilled checkpoint")
     args = parser.parse_args()
+    if args.run_dir is None:
+        args.run_dir = Path("runs/grpo-math-code-pilot" if args.math_code_pilot else "runs/grpo")
+    if args.math_code_pilot and args.steps > 50:
+        parser.error("The pilot supports at most 50 updates")
     if args.steps < 1:
         parser.error("--steps must be positive")
     args.run_dir.mkdir(parents=True, exist_ok=True)

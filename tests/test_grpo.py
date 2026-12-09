@@ -46,6 +46,22 @@ class RewardsTest(unittest.TestCase):
 
 
 class UpdateTest(unittest.TestCase):
+    def test_pilot_keeps_both_code_groups_and_skips_instruction_judge(self):
+        from training.math_code_pilot import slots
+
+        policy, reference, renderer = Mock(), Mock(), Mock()
+        renderer.build_generation_prompt.return_value.to_ints.return_value = [10]
+        renderer.get_stop_sequences.return_value = ["STOP"]
+        renderer.parse_response.return_value = ({"content": "answer"}, None)
+        policy.sample.return_value.result.return_value.sequences = [SimpleNamespace(tokens=[20], logprobs=[-1])]
+        code = [dict(prompt="task", id=i, tests=["assert True"], interface="f") for i in range(100)]
+        math = [dict(prompt="task", id=i, gold="1") for i in range(50)]
+        pool = {"code": {"examples": code}, "math": {"examples": math}}
+        with patch("training.grpo.code_reward", return_value=1), patch("training.grpo.math_reward", return_value=0):
+            samples, audit = collect(50, pool, policy, reference, None, renderer, None, slots(50))
+        self.assertEqual([group["prompt_id"] for group in audit.values()], [98, 99, 49])
+        self.assertEqual([sample[3] for sample in samples], [1] * 8 + [0] * 4)
+
     def test_four_independent_draws_per_prompt(self):
         policy, reference, renderer = Mock(), Mock(), Mock()
         renderer.build_generation_prompt.return_value.to_ints.return_value = [10]
