@@ -1,0 +1,16 @@
+{
+  "steps": 1,
+  "examples": {
+    "code": 1,
+    "math": 1,
+    "instruction": 1
+  },
+  "base_model": "Qwen/Qwen3.5-9B-Base",
+  "renderer_name": "role_colon",
+  "training_state": "tinker://eafd7218-d20f-546e-9a50-efbda9f0cc4b:train:0/weights/distill-smoke",
+  "checkpoint_path": "tinker://eafd7218-d20f-546e-9a50-efbda9f0cc4b:train:0/sampler_weights/distill-smoke",
+  "published": true,
+  "validation_count": 1,
+  "before": 1,
+  "after": 1
+}

@@ -87,6 +87,10 @@ def judge_score(verdict, size):
     return sum(c["passed"] for c in checks) / size if attempted else 0.0
 
 
+class MalformedJudgeGrade(RuntimeError):
+    """The judge exhausted its response-format retries."""
+
+
 def instruction_reward(client, renderer, problem, answer):
     constraints = problem["constraints"]
     payload = {"instruction": problem["prompt"], "candidate": answer,
@@ -103,5 +107,5 @@ def instruction_reward(client, renderer, problem, answer):
             return judge_score(verdict, len(constraints)), verdict
         except (ValueError, KeyError, TypeError):
             if attempt == 2:
-                raise RuntimeError("Judge returned three malformed grades; no update applied")
+                raise MalformedJudgeGrade("Judge returned three malformed grades; no update applied")
             messages[-1]["content"] = json.dumps(payload) + "\nReturn the requested JSON with IDs in order."

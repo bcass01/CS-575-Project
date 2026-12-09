@@ -1,0 +1,34 @@
+{
+  "mode": "pilot",
+  "parent": {
+    "base_model": "Qwen/Qwen3.5-9B-Base",
+    "renderer_name": "role_colon",
+    "steps": 500,
+    "training_state": "tinker://8d7f9904-634f-51b7-aef3-f67ca01b686b:train:0/weights/grpo-0500",
+    "published": true,
+    "publish_requested": true,
+    "checkpoint_path": "tinker://8d7f9904-634f-51b7-aef3-f67ca01b686b:train:0/sampler_weights/grpo-0500"
+  },
+  "teacher": "Qwen/Qwen3.5-397B-A17B",
+  "teacher_renderer": "qwen3_5_disable_thinking",
+  "sources": {
+    "instruction": [
+      "allenai/tulu-3-sft-personas-instruction-following",
+      "default",
+      "fe0c7d350c9b4542b8d829a6f1daa1c259f0ba0e"
+    ],
+    "math": [
+      "openai/gsm8k",
+      "main",
+      "740312add88f781978c0658806c59bc2815b9866"
+    ],
+    "code": [
+      "nvidia/OpenCodeInstruct",
+      "train",
+      "8f3ba5bafe4d6e8db46082cf7ae6741bc370604d"
+    ]
+  },
+  "seed": 89,
+  "lr": 1e-05,
+  "batch": 16
+}

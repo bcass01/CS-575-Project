@@ -1,0 +1,13 @@
+{
+  "steps": 94,
+  "examples": {
+    "code": 750,
+    "math": 375,
+    "instruction": 375
+  },
+  "base_model": "Qwen/Qwen3.5-9B-Base",
+  "renderer_name": "role_colon",
+  "training_state": "tinker://b7e6ea17-7164-5d7c-b8b5-b4343586476a:train:0/weights/distill-train1500",
+  "checkpoint_path": "tinker://b7e6ea17-7164-5d7c-b8b5-b4343586476a:train:0/sampler_weights/distill-train1500",
+  "published": true
+}

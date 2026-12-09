@@ -34,6 +34,8 @@ class DistillTests(unittest.TestCase):
             if skill == "code":
                 p.update(interface="f", reference="def f(x): return x", tests=["assert f(2)==2"],
                          signature=d.signature("def f(x): return x", "f"))
+            if skill == "instruction":
+                return iter([dict(p, id="ungradable"), p])
             return iter([p])
         def generate(client, renderer, turns, *args):
             guide = turns[0]["content"]
@@ -49,7 +51,7 @@ class DistillTests(unittest.TestCase):
                 d.write_json(out / f"{name}.json", value)
             with (patch.object(d, "GRPO", out), patch.object(d, "benchmark_phrases", return_value={}),
                   patch.object(d, "candidates", side_effect=problems), patch.object(d, "sample", side_effect=generate),
-                  patch.object(d, "code_reward", return_value=1), patch.object(d, "instruction_reward", return_value=(1, {})),
+                  patch.object(d, "code_reward", return_value=1), patch.object(d, "instruction_reward", side_effect=[d.MalformedJudgeGrade(), (1, {})]),
                   patch.object(d, "get_tokenizer"), patch.object(d.renderers, "get_renderer", return_value=renderer),
                   patch.object(d.tinker, "ServiceClient", return_value=service), patch.object(d, "conversation_to_datum"),
                   patch.object(d, "train_batches") as fit):
@@ -60,3 +62,6 @@ class DistillTests(unittest.TestCase):
                 result = d.read(out / "results.json")
                 self.assertEqual((result["steps"], result["before"], result["after"]), (1, 1, 1))
                 self.assertTrue(result["published"])
+                rejected = d.read(out / "audit/smoke-instruction-ungradable.json")
+                self.assertFalse(rejected["accepted"])
+                self.assertEqual(rejected["reason"], "malformed judge grade")

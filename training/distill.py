@@ -17,7 +17,7 @@ from tinker_cookbook.tokenizer_utils import get_tokenizer
 from evaluation.train_and_publish import MODEL, train_batches
 from training.data import SOURCES, benchmark_phrases, windows, words
 from training.grpo_data import messages, problem_from_row, prompt_id, write_json
-from training.grpo_rewards import JUDGE, JUDGE_RENDERER, code_reward, instruction_reward, math_reward, python_source
+from training.grpo_rewards import JUDGE, JUDGE_RENDERER, MalformedJudgeGrade, code_reward, instruction_reward, math_reward, python_source
 
 SEED = 89
 LR = 1e-5
@@ -214,7 +214,10 @@ def run(mode, out):
                 elif skill == "math":
                     passed = bool(target.partition("ANSWER:")[0].strip()) and math_reward(target, p["gold"]) == 1
                 else:
-                    score, verdict = instruction_reward(teacher, tr, p, target)
+                    try:
+                        score, verdict = instruction_reward(teacher, tr, p, target)
+                    except MalformedJudgeGrade:
+                        return dict(entry, target=target, accepted=False, reason="malformed judge grade")
                     entry["verdict"] = verdict
                     passed = score == 1 and exact_counts_ok(p["prompt"], target)
                 output_tokens = words(target)

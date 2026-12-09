@@ -1,0 +1,7 @@
+{
+  "prompts": 50,
+  "teacher_pass": 48,
+  "student_pass": 47,
+  "teacher_only": 3,
+  "student_only": 2
+}
