@@ -4,7 +4,7 @@
 
 Our hybrid strategy trained a single model on different answer sources for different skills. Starting from our supervised fine-tuning checkpoint, we used the student’s highest-scoring sampled answers for instruction-following prompts and a larger Qwen teacher’s answers for math and coding prompts. We chose this mix because teacher distillation improved math and coding but lowered instruction-following accuracy. Our strongest run trained for two epochs on 563 prompts, then switched to a second, disjoint set of 563 prompts for three more epochs. At step 355, it scored **81.16% on IFEval, 86.00% on MATH-500, and 78.60% on MBPP**, raising the public benchmark mean from **73.66% to 81.92%**.
 
-Batch-only GRPO at step 500 achieved the highest IFEval score (81.61%), and the repeat hybrid at step 284 achieved the highest MATH-500 score (86.80%).
+Batch-only GRPO at step 500 achieved the highest IFEval score (81.61%), and the full-data continuation at step 855 achieved the highest MATH-500 score (87.20%). Fresh hybrid step 355 passed 202 of 257 MBPP problems, the highest coding score. We selected it as the submission candidate using the equal-weight mean across the three public benchmarks.
 
 ## Matched one-epoch comparison
 
@@ -73,15 +73,50 @@ At step 150 the larger batch solved 20 more math problems and four fewer code pr
 
 At step 300, control used 712,269 cumulative student tokens and batch-only used 2,803,071. At step 500, batch-only reached a 78.32% mean versus 77.66% for control, using 4,665,862 versus 1,195,093 student tokens (3.90 times as many). Against the leading hybrid, batch-only scored 0.45 points higher on IFEval, while the hybrid solved 31 more math problems and passed 13 more code problems.
 
+## Data diversity at 500 updates
+
+We collected 4,000 distinct prompts (1,000 instruction, 1,600 math, 1,400 code), including the 1,126 used by the earlier hybrid runs. Starting from the branch SFT baseline, we trained on 2,000 prompts for 250 updates. From that common optimizer state, one arm repeated the same prompts and the other trained on the remaining 2,000. Both arms used 500 updates, 4,000 example presentations, and a 35% code share.
+
+| Training schedule | Step | IFEval | MATH-500 | MBPP | Mean |
+|---|---:|---:|---:|---:|---:|
+| Shared first 2,000 | 250 | 79.71% | 84.80% | 76.65% | 80.39% |
+| 2,000 twice | 500 | 79.98% | 84.60% | 74.71% | 79.76% |
+| 4,000 once | 500 | 79.80% | 86.60% | 73.93% | 80.11% |
+
+At equal update counts, the 4,000-prompt arm solved ten more math problems and passed two fewer code problems. Its mean was 0.35 points higher than the repeat arm’s. Both arms’ means fell below the shared step-250 score, and fresh hybrid step 355 retained the overall lead.
+
+## Code proportion from the leading hybrid
+
+Both arms resumed fresh hybrid step 355 with its optimizer state and trained for 65 updates on 520 cached examples that were new to that checkpoint. The 35% arm used 130 instruction, 208 math, and 182 code examples. The 50% arm replaced 30 instruction and 48 math examples with 78 code examples, preserving the instruction-to-math ratio and the positions of the other 442 examples.
+
+| Checkpoint | IFEval | MATH-500 | MBPP | MBPP passed | Mean |
+|---|---:|---:|---:|---:|---:|
+| Shared parent, step 355 | 81.16% | 86.00% | 78.60% | 202/257 | 81.92% |
+| 35% code, step 420 | 79.60% | 86.20% | 75.10% | 193/257 | 80.30% |
+| 50% code, step 420 | 79.53% | 86.80% | 75.49% | 194/257 | 80.61% |
+
+The higher code share gained one MBPP pass over the 35% arm. Both continuations lost coding accuracy relative to their parent. This experiment provides little evidence that increasing the code share alone improves MBPP at this training budget.
+
+## Extending the leading hybrid on the full pool
+
+We also continued fresh hybrid step 355 on one shuffled pass through the full 4,000-prompt pool. This exposed the model to 1,126 familiar prompts and 2,874 new ones. A second arm took one more pass through its most recent 563 prompts. Both restored the same optimizer state and used a learning rate of 0.00001 and batch size 8.
+
+| Checkpoint | Additional updates | IFEval | MATH-500 | MBPP | Mean | Change vs. parent (pp) |
+|---|---:|---:|---:|---:|---:|---:|
+| Shared parent, step 355 | 0 | 81.16% | 86.00% | 78.60% | **81.92%** | 0.00 |
+| Repeat, step 426 | 71 | 79.17% | 86.00% | 76.26% | 80.48% | −1.44 |
+| Full pool, step 426 | 71 | 80.25% | 86.40% | 75.88% | 80.84% | −1.08 |
+| Full pool, step 605 | 250 | 79.46% | 85.40% | 75.88% | 80.24% | −1.68 |
+| Full pool, step 855 | 500 | 79.99% | **87.20%** | 76.65% | 81.28% | −0.64 |
+
+At step 426, full-pool training led repeat by 0.36 points on the mean. This comparison changes both prompt diversity and task proportions. By step 855, the full-pool model solved 436 of 500 math problems, six more than its parent. It passed five fewer code problems and lost 1.17 points on IFEval. The parent retained the higher overall score.
+
 ## Evaluation records and scope
 
 IFEval uses 541 prompts and the project's composite final accuracy. MATH-500 uses 500 problems and MBPP uses 257. The baseline math and code scores come from `runs/sft-bernie/sft_results.json`. The successful baseline IFEval retry is in `runs/sft-bernie/ifeval_results.json`. This branch used a separate SFT run from the earlier team baseline in `runs/sft`.
 
 For the four one-epoch evaluations, the source file is `extension_results-0071.json` in each of `runs/preference-winners`, `runs/preference-dpo`, `runs/teacher-distill`, and `runs/hybrid-winner-instruction`. The leading checkpoint manifest is `runs/hybrid-extension-fresh/step-0355.json`, and its evaluation is `runs/hybrid-extension-fresh/extension_results-0355.json`. The GRPO step-500 evaluations are `extension_results-0500.json` under `runs/grpo-control` and `runs/grpo-batch-only`. The frozen preference data SHA-256 is `55676bea3898ca32e52a12fa1ee85381bb587cd70d1296ae22e84d0d877eca43`.
 
+The scaling evaluations are under `runs/hybrid-scale/{shared,repeat,wide}/` at steps 250, 500, and 500 respectively. The two code mixtures are under `runs/hybrid-code-mix/{code-35,code-50}/` at step 420. The final continuations are under `runs/incumbent-data/{repeat,full}/`. In each directory the evaluation filename is `extension_results-NNNN.json`, with the cumulative step padded to four digits. The math-leading checkpoint manifest is `runs/incumbent-data/full/step-0855.json`.
+
 The public benchmarks informed experiment design and checkpoint selection. Hidden-benchmark performance remains unknown.
-
-## Planned comparisons
-
-1. **Data diversity at fixed updates.** Starting from branch SFT, train both arms together for 250 updates on 2,000 prompts. Over the next 250 updates, one arm repeats those prompts and the other uses the remaining 2,000. Both see 4,000 example presentations at batch size 8. The full pool targets 1,000 instruction, 1,600 math, and 1,400 code prompts (35% code). Data preparation was underway at the last status check.
-2. **Code proportion.** After evaluating the scaling runs, start two matched continuations from the selected checkpoint. Compare 35% with 50% code while holding update count, learning rate, and the instruction-to-math ratio within the remaining examples fixed. Report all three scores to measure any tradeoff.
