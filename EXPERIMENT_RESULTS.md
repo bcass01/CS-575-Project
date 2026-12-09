@@ -1,6 +1,6 @@
 # Multi-task post-training results on berniebranch
 
-The leading completed checkpoint is the two-epoch hybrid student at step 142. It scored **78.79% on IFEval, 86.60% on MATH-500, and 76.26% on MBPP**, for an equal-weight mean of **80.55%**. We use this mean to compare public benchmark runs. Generalization to the course’s hidden benchmarks remains unmeasured.
+The fresh-data hybrid at step 355 had the highest equal-weight public benchmark mean, **81.92%** (81.16% IFEval, 86.00% MATH-500, 78.60% MBPP). This was 8.26 percentage points above the branch SFT baseline. Batch-only GRPO at step 500 achieved the highest IFEval score (81.61%), and the repeat hybrid at step 284 achieved the highest MATH-500 score (86.80%).
 
 ## Matched one-epoch comparison
 
@@ -16,22 +16,22 @@ All four post-training runs started from the same Qwen/Qwen3.5-9B-Base SFT check
 
 Changing the source of the 147 instruction targets increased IFEval by 7.77 points relative to full distillation. The hybrid solved six fewer math problems and four fewer code problems, giving a net gain of 1.67 points on the equal-weight mean. Relative to winners-only, the hybrid solved 50 more math problems and six more code problems. These are observed differences for the reported runs.
 
-## Hybrid training for a second epoch
+## Hybrid continuations
 
-We continued the step-71 hybrid with its saved optimizer state for one more pass
-over the same 563 examples. Batch size remained 8 and the learning rate remained
-1e-5. The second epoch used a new shuffle order.
+The hybrid continued for a second pass over its initial 563 prompts. At step 142, we branched the saved weights and optimizer state. The repeat arm kept the original prompts. The fresh arm switched to a second disjoint set with the same counts per task. Both arms trained on their respective sets for three more passes, each lasting 71 updates. “Fresh” therefore describes the switch at step 142. Steps 284 and 355 reused that second set.
 
-| Hybrid checkpoint | IFEval | MATH-500 | MBPP | Equal-weight mean |
-|---|---:|---:|---:|---:|
-| Step 71 | 78.43% | 83.00% | 76.65% | 79.36% |
-| Step 142 | 78.79% | 86.60% | 76.26% | 80.55% |
+| Training set | Step | IFEval | MATH-500 | MBPP | Mean |
+|---|---:|---:|---:|---:|---:|
+| Original | 71 | 78.43% | 83.00% | 76.65% | 79.36% |
+| Shared parent | 142 | 78.79% | 86.60% | 76.26% | 80.55% |
+| Repeat | 213 | 80.38% | 84.20% | 77.82% | 80.80% |
+| Fresh | 213 | 80.42% | 84.20% | 75.88% | 80.16% |
+| Repeat | 284 | 80.89% | 86.80% | 77.04% | 81.58% |
+| Fresh | 284 | 81.06% | 85.40% | 76.65% | 81.04% |
+| Repeat | 355 | 80.42% | 85.40% | 77.43% | 81.08% |
+| Fresh | 355 | 81.16% | 86.00% | 78.60% | **81.92%** |
 
-The second epoch gained 18 correct math answers and lost one passing code solution.
-IFEval rose by 0.36 percentage points. The evaluation covers the same prompt IDs
-at both checkpoints. Results and sampler details are in
-`runs/hybrid-winner-instruction-epoch2/extension_results-0142.json` and
-`runs/hybrid-winner-instruction-epoch2/step-0142.json`.
+At step 213 the two arms tied on math, and repeat passed five more MBPP problems. By step 355 fresh led on all three benchmarks at the matched update count. Compared with repeat’s best mean (step 284), fresh step 355 passed four more code problems, solved four fewer math problems, and gained 0.27 points on IFEval. Its mean advantage was 0.34 points in this comparison.
 
 ## Offline preference training over multiple epochs
 
@@ -60,13 +60,24 @@ DPO’s strongest evaluated math and instruction scores occurred after one epoch
 | Harder math | 50 | 76.80% | 71.00% | 72.76% |
 | Control | 150 | 77.27% | 75.20% | 73.93% |
 | Batch-only | 150 | 76.64% | 79.20% | 72.37% |
+| Control | 300 | 78.36% | 77.60% | 73.15% |
+| Batch-only | 300 | 80.36% | 80.20% | 72.37% |
+| Control | 500 | 80.80% | 80.20% | 71.98% |
+| Batch-only | 500 | 81.61% | 79.80% | 73.54% |
 
 At step 150 the larger batch solved 20 more math problems and four fewer code problems than control. Equal step counts imply different sampling costs. At step 50 the two runs had generated 473,041 and 130,074 student tokens, respectively.
+
+At step 300, control used 712,269 cumulative student tokens and batch-only used 2,803,071. At step 500, batch-only reached a 78.32% mean versus 77.66% for control, using 4,665,862 versus 1,195,093 student tokens (3.90 times as many). Against the leading hybrid, batch-only scored 0.45 points higher on IFEval, while the hybrid solved 31 more math problems and passed 13 more code problems.
 
 ## Evaluation records and scope
 
 IFEval uses 541 prompts and the project's composite final accuracy. MATH-500 uses 500 problems and MBPP uses 257. The baseline math and code scores come from `runs/sft-bernie/sft_results.json`. The successful baseline IFEval retry is in `runs/sft-bernie/ifeval_results.json`. This branch used a separate SFT run from the earlier team baseline in `runs/sft`.
 
-For the four one-epoch evaluations, the source file is `extension_results-0071.json` in each of `runs/preference-winners`, `runs/preference-dpo`, `runs/teacher-distill`, and `runs/hybrid-winner-instruction`. The one-epoch hybrid manifest is `runs/hybrid-winner-instruction/step-0071.json`. The frozen preference data SHA-256 is `55676bea3898ca32e52a12fa1ee85381bb587cd70d1296ae22e84d0d877eca43`.
+For the four one-epoch evaluations, the source file is `extension_results-0071.json` in each of `runs/preference-winners`, `runs/preference-dpo`, `runs/teacher-distill`, and `runs/hybrid-winner-instruction`. The leading checkpoint manifest is `runs/hybrid-extension-fresh/step-0355.json`, and its evaluation is `runs/hybrid-extension-fresh/extension_results-0355.json`. The GRPO step-500 evaluations are `extension_results-0500.json` under `runs/grpo-control` and `runs/grpo-batch-only`. The frozen preference data SHA-256 is `55676bea3898ca32e52a12fa1ee85381bb587cd70d1296ae22e84d0d877eca43`.
 
-The public benchmarks informed experiment design and checkpoint selection. Hidden-benchmark performance remains unknown. The GRPO step-300/500 extensions should be added once their evaluation files have been verified.
+The public benchmarks informed experiment design and checkpoint selection. Hidden-benchmark performance remains unknown.
+
+## Planned comparisons
+
+1. **Data diversity at fixed updates.** Starting from branch SFT, train both arms together for 250 updates on 2,000 prompts. Over the next 250 updates, one arm repeats those prompts and the other uses the remaining 2,000. Both see 4,000 example presentations at batch size 8. The full pool targets 1,000 instruction, 1,600 math, and 1,400 code prompts (35% code). Data preparation was underway at the last status check.
+2. **Code proportion.** After evaluating the scaling runs, start two matched continuations from the selected checkpoint. Compare 35% with 50% code while holding update count, learning rate, and the instruction-to-math ratio within the remaining examples fixed. Report all three scores to measure any tradeoff.
