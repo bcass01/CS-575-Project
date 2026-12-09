@@ -106,6 +106,30 @@ python -m evaluation.eval_all --checkpoint_path "$checkpoint" --output_path runs
 
 If the comparison warrants continuing, run `python -m training.grpo --steps 500`. Targets are cumulative. The same run directory restores the latest saved optimizer state and advances to the next training prompts. Persistent recovery states are saved every 25 updates. Steps 10, 150, 300, 500 and the requested endpoint also get published, non-expiring sampler checkpoints with separate manifests. To evaluate step 500, use the evaluation command above with `0500` in both filenames. Supply the chosen extension manifest and its full evaluation JSON in the code ZIP.
 
+### Optional distillation from GRPO step 500
+
+Run from the cluster checkout with the original step-500 training manifest, GRPO prompt cache,
+SFT prompt hashes, Python environment, Apptainer grading image and exported Tinker key.
+Create the Slurm log directory once with `mkdir -p logs`. Submit each experiment separately.
+
+| Command | Experiment |
+|---|---|
+| `sbatch scripts/distill.sbatch smoke` | Validate one demonstration per task, take one supervised update from step 500, publish the smoke checkpoint and score one reserved code prompt before and after. |
+| `sbatch scripts/distill.sbatch pilot` | Compare Qwen 397B and the step-500 student on 50 new coding problems with the same tests. Inspect teacher-only and student-only passes before training. |
+| `sbatch scripts/distill.sbatch train` | Reserve 100 code problems, generate 200 code, 50 math and 50 instruction demonstrations, train one epoch and compare first-attempt accuracy on the reserved problems. |
+| `sbatch scripts/distill.sbatch train1500` | Train from GRPO step 500 on 750 verified code, 375 math and 375 instruction examples. The frozen student attempts each coding prompt first. After collecting 750 verified targets the runner screens up to 500 additional code prompts for student misses, prioritizes verified teacher solutions to misses, and records the selected IDs in `code-selection.json`. One epoch takes 94 updates. Results are in `runs/distill-train1500-c750-m375-i375/`. Near the wall limit this mode queues a successor, up to three times. |
+
+The teacher is `Qwen/Qwen3.5-397B-A17B`. Code targets preserve the public signature and must pass the supplied tests plus two new reference-checked cases. The extra cases use positional JSON arguments and equality-comparable JSON expected values, so the code sample favors functions compatible with those checks. Math targets include a worked answer and are screened against the numeric gold. Inspect the worked steps separately. Instruction targets receive a separate rubric verdict, with direct checks for supported explicit numeric constraints. The verdict stays outside the training target.
+
+All prompts come from the pinned training splits. A hash partition separates the teacher pilot, smoke training, full training and reserved code validation. The loader excludes previous training prompt hashes and applies the project overlap screen. Each training run starts from the GRPO weights with fresh Adam state at learning rate `1e-5`, batch size 16. Capture the config, accepted targets and checks in `runs/distill-<mode>/audit/` and `config.json` when packaging a run. Partial generation is cached. Runs save recovery states every 20 training updates and resume from the latest saved update when resubmitted. The completed runs write `results.json`; the two training modes also write a published, non-expiring `checkpoint.json`. The smoke validation example establishes connectivity and scoring only.
+
+After a successful full run, evaluate the resulting sampler with the existing evaluator and the same settings used for GRPO:
+
+```bash
+checkpoint=$(python -c 'import json; print(json.load(open("runs/distill-train/checkpoint.json"))["checkpoint_path"])')
+python -m evaluation.eval_all --checkpoint_path "$checkpoint" --output_path runs/distill-train/evaluation.json
+```
+
 ### 5. Evaluate the final checkpoint
 
 ```bash
