@@ -33,3 +33,6 @@ evaluation/baseline_results.json
 runs/*/.lock
 runs/*/prompts.json
 runs/*/sft-prompt-hashes.json
+
+# Distillation response caches contain generated programs and training-only references.
+runs/distill-*/audit/
