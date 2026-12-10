@@ -115,10 +115,30 @@ We randomly sampled 30 of the 500 eligible code groups (seed 73). For each group
 | Originally perfect answers that failed a new smoke-prompt edge case | 0/11 |
 | Originally tied pairs separated by the new edge cases | 0/13 |
 
-The existing tests distinguished some answers that a smaller suite scored equally. The fresh cases exposed no additional failures on the four smoke prompts. That pilot is too small to establish whether the 90 late all-pass groups reflect easy prompts or gaps in test coverage. A proposed follow-up is to sample 30 of those late groups and check the answers against new, independently validated edge cases. That experiment and post-GRPO distillation remain unrun.
+The existing tests distinguished some answers that a smaller suite scored equally. The fresh cases exposed no additional failures on the four smoke prompts. That pilot is too small to establish whether the 90 late all-pass groups reflect easy prompts or gaps in test coverage. A proposed follow-up is to sample 30 of those late groups and check the answers against new, independently validated edge cases. That additional edge-case experiment remained open at the time of this diagnostic.
 
 To reproduce the completed diagnostic, use a compute allocation with the configured code-grading container, the original prompt cache and all 500 per-step logs. The diagnostic reuses saved completions without Tinker sampling or training. [Diagnostic script](scripts/diagnose_grpo.py)
 
 ```bash
 python -u -m scripts.diagnose_grpo --code-sample 30
 ```
+
+## Post-GRPO distillation and hybrid training — December 2026
+
+Starting from GRPO step 500, we fine-tuned on 1,500 verified teacher demonstrations (750 code, 375 math, 375 instruction) for 94 updates. On 100 reserved coding prompts the student passed 93 before distillation and 96 afterward. A subsequent 50-step math-and-code GRPO pilot lowered all three public scores. The hybrid experiment therefore started from the 1,500-example distilled checkpoint. [Distillation results](runs/distill-train1500-c750-m375-i375/results.json) · [Original distillation corpus](runs/distill-train1500-c750-m375-i375/training-data.jsonl.gz)
+
+### Hybrid experiment
+
+We trained for three passes over the same 600 fresh prompts using batch size 16 and learning rate 0.00001. Qwen3.5-397B-A17B supplied verified answers for 300 coding and 150 math problems. Code targets had to pass the supplied tests and two additional reference-checked edge cases. Selection prioritized problems the starting student missed. Of the selected examples, 22 code and 12 math examples corrected a student miss. For the 150 instruction prompts, the student supplied 121 targets and the teacher supplied 29. The student won full-credit ties. [Run configuration and corpus fingerprint](runs/distill-hybrid600/hybrid/config.json)
+
+| Checkpoint | IFEval | MATH-500 | MBPP | Evaluation data |
+|---|---:|---:|---:|---|
+| Distilled parent | 81.09% | 84.20% | 75.88% | [Scores](runs/distill-train1500-c750-m375-i375/evaluation.json) |
+| Separate 50-step GRPO pilot | 80.70% | 82.60% | 75.49% | [Scores](runs/grpo-math-code-pilot/evaluation.json) |
+| [Hybrid 38](runs/distill-hybrid600/hybrid/step-0038.json) | 80.61% | 83.80% | 75.10% | [Scores](runs/distill-hybrid600/hybrid/evaluation-0038.json) |
+| [Hybrid 76](runs/distill-hybrid600/hybrid/step-0076.json) | 81.42% | 85.40% | 76.26% | [Scores](runs/distill-hybrid600/hybrid/evaluation-0076.json) |
+| [Hybrid 114](runs/distill-hybrid600/hybrid/step-0114.json) | **82.30%** | **86.00%** | **76.26%** | [Scores](runs/distill-hybrid600/hybrid/evaluation-0114.json) |
+
+Step 38 scored below the parent across all three tasks. Step 76 exceeded it across all three. By step 114 the model solved 430/500 math problems and 196/257 coding problems, gains of nine and one over the parent. MBPP was unchanged between steps 76 and 114. Each linked hybrid manifest records the published Tinker sampler and resumable training state.
+
+The trainer saved the exact ordered training records in `runs/distill-hybrid600/examples.json` on Duke. The configuration records their SHA-256 over the sorted-key JSON serialization. A separate continuation from step 114 targets 350 code, 75 math and 75 instruction examples in one pass. Its results are pending.

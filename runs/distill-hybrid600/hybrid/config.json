@@ -1,0 +1,32 @@
+{
+  "arm": "hybrid",
+  "parent": {
+    "steps": 94,
+    "examples": {
+      "code": 750,
+      "math": 375,
+      "instruction": 375
+    },
+    "base_model": "Qwen/Qwen3.5-9B-Base",
+    "renderer_name": "role_colon",
+    "training_state": "tinker://b7e6ea17-7164-5d7c-b8b5-b4343586476a:train:0/weights/distill-train1500",
+    "checkpoint_path": "tinker://b7e6ea17-7164-5d7c-b8b5-b4343586476a:train:0/sampler_weights/distill-train1500",
+    "published": true
+  },
+  "teacher": "Qwen/Qwen3.5-397B-A17B",
+  "examples": {
+    "code": 300,
+    "math": 150,
+    "instruction": 150
+  },
+  "epochs": 3,
+  "batch": 16,
+  "lr": 1e-05,
+  "seed": 89,
+  "data_sha256": "70223b129213ffe057a531df26c7053814ded98ce081d4c590775e9634ee85e9",
+  "corrections": {
+    "code": 22,
+    "math": 12
+  },
+  "student_instruction_winners": 121
+}
