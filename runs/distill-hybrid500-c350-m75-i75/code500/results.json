@@ -1,0 +1,8 @@
+{
+  "base_model": "Qwen/Qwen3.5-9B-Base",
+  "renderer_name": "role_colon",
+  "steps": 32,
+  "training_state": "tinker://bafd4c15-1849-5e8a-9989-793cadf21c68:train:0/weights/code500-0032",
+  "checkpoint_path": "tinker://bafd4c15-1849-5e8a-9989-793cadf21c68:train:0/sampler_weights/code500-0032",
+  "published": true
+}

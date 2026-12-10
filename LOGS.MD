@@ -141,4 +141,16 @@ We trained for three passes over the same 600 fresh prompts using batch size 16 
 
 Step 38 scored below the parent across all three tasks. Step 76 exceeded it across all three. By step 114 the model solved 430/500 math problems and 196/257 coding problems, gains of nine and one over the parent. MBPP was unchanged between steps 76 and 114. Each linked hybrid manifest records the published Tinker sampler and resumable training state.
 
-The trainer saved the exact ordered training records in `runs/distill-hybrid600/examples.json` on Duke. The configuration records their SHA-256 over the sorted-key JSON serialization. A separate continuation from step 114 targets 350 code, 75 math and 75 instruction examples in one pass. Its results are pending.
+The trainer saved the exact ordered training records in `runs/distill-hybrid600/examples.json` on Duke. The configuration records their SHA-256 over the sorted-key JSON serialization. A separate continuation from step 114 trained for 32 updates on 350 code, 75 math and 75 instruction examples in one pass. It reached 82.78% IFEval, 82.80% MATH-500 (414/500), and 75.88% MBPP (195/257). Relative to its parent, it gained 0.47 percentage points on IFEval, solved 16 fewer math problems and passed one fewer coding problem. Step 114 retained the higher equal-weight mean across the three public benchmarks. [Published checkpoint](runs/distill-hybrid500-c350-m75-i75/code500/results.json) · [Evaluation data](runs/distill-hybrid500-c350-m75-i75/code500/evaluation.json)
+
+## Final result on `manny` — hybrid checkpoint 114
+
+After three passes over 600 hybrid distillation examples, step 114 achieved the highest equal-weight public benchmark mean on this branch.
+
+| IFEval | MATH-500 | MBPP | Equal-weight mean |
+|---:|---:|---:|---:|
+| 82.30% | 86.00% (430/500) | 76.26% (196/257) | **81.52%** |
+
+Published Tinker sampler: `tinker://8f7e0da2-5d3a-5128-938e-c8c003a39228:train:0/sampler_weights/hybrid-0114`
+
+[Checkpoint manifest](runs/distill-hybrid600/hybrid/step-0114.json) · [Full evaluation](runs/distill-hybrid600/hybrid/evaluation-0114.json)

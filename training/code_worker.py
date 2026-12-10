@@ -10,6 +10,9 @@ import json, os, sys
 if "--single-process-tests" in sys.argv:
     import resource
     resource.setrlimit(resource.RLIMIT_NPROC, (0, 0))
+    # Leave room for Apptainer and the grading parent inside the 192 MiB Slurm step.
+    limit = 96 * 1024 * 1024
+    resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
 source, test = json.load(sys.stdin)
 namespace = {"__name__": "solution"}
 finish = os._exit
