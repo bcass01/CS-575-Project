@@ -2,6 +2,7 @@
   "checkpoint_path": "tinker://8f7e0da2-5d3a-5128-938e-c8c003a39228:train:0/sampler_weights/hybrid-0114",
   "base_model": "Qwen/Qwen3.5-9B-Base",
   "settings": {
+    "renderer_name": "role_colon",
     "temperature": 0.0,
     "top_p": 1.0,
     "max_tokens": {
@@ -15,14 +16,14 @@
     "metrics": {
       "google/IFEval/prompt_strict_acc": 0.7837338262476895,
       "google/IFEval/prompt_strict_stderr": 0.01771665442891006,
-      "google/IFEval/prompt_loose_acc": 0.8022181146025879,
-      "google/IFEval/prompt_loose_stderr": 0.017141254719084894,
+      "google/IFEval/prompt_loose_acc": 0.7985212569316081,
+      "google/IFEval/prompt_loose_stderr": 0.017260802262371536,
       "google/IFEval/inst_strict_acc": 0.8465227817745803,
       "google/IFEval/inst_strict_stderr": 0.012693279743234516,
-      "google/IFEval/inst_loose_acc": 0.8597122302158273,
-      "google/IFEval/inst_loose_stderr": 0.012410875059235023,
-      "google/IFEval/final_acc": 0.8230467382101713,
-      "google/IFEval/final_stderr": 0.017662901457121002
+      "google/IFEval/inst_loose_acc": 0.8573141486810552,
+      "google/IFEval/inst_loose_stderr": 0.012457277870404368,
+      "google/IFEval/final_acc": 0.8215230034087333,
+      "google/IFEval/final_stderr": 0.01766545357473062
     },
     "samples": [
       {
@@ -588,10 +589,10 @@
       {
         "id": 1129,
         "prompt_strict": true,
-        "prompt_loose": true,
+        "prompt_loose": false,
         "num_instructions": 2,
         "inst_strict": 2,
-        "inst_loose": 2
+        "inst_loose": 1
       },
       {
         "id": 1130,
@@ -3868,10 +3869,10 @@
       {
         "id": 3456,
         "prompt_strict": true,
-        "prompt_loose": true,
+        "prompt_loose": false,
         "num_instructions": 2,
         "inst_strict": 2,
-        "inst_loose": 2
+        "inst_loose": 1
       },
       {
         "id": 3478,

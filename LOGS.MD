@@ -145,11 +145,12 @@ The trainer saved the exact ordered training records in `runs/distill-hybrid600/
 
 ## Final result on `manny` — hybrid checkpoint 114
 
-After three passes over 600 hybrid distillation examples, step 114 achieved the highest equal-weight public benchmark mean on this branch.
+The December 11 full rerun used the updated official role_colon evaluator for both the selected checkpoint and its SFT baseline. Earlier experiment tables above retain their original evaluation settings and scores.
 
-| IFEval | MATH-500 | MBPP | Equal-weight mean |
-|---:|---:|---:|---:|
-| 82.30% | 86.00% (430/500) | 76.26% (196/257) | **81.52%** |
+| Checkpoint | IFEval | MATH-500 | MBPP | Equal-weight mean |
+|---|---:|---:|---:|---:|
+| SFT baseline | 77.42% | 65.00% | 71.60% | 71.34% |
+| Hybrid step 114 | 82.15% | 86.00% (430/500) | 76.26% (196/257) | **81.47%** |
 
 Published Tinker sampler: `tinker://8f7e0da2-5d3a-5128-938e-c8c003a39228:train:0/sampler_weights/hybrid-0114`
 
